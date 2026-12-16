@@ -54,9 +54,10 @@ class Job(Base):
             name="ck_jobs_workplace_type",
         ),
         UniqueConstraint(
-            "source_type",
+            "organization_id",
+            "external_source",
             "external_job_id",
-            name="uq_jobs_source_external_id",
+            name="uq_jobs_org_external_job",
         ),
         Index("ix_jobs_organization_status", "organization_id", "status"),
     )
