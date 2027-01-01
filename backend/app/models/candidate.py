@@ -24,6 +24,11 @@ class Candidate(Base):
             "email",
             name="uq_candidate_organization_email",
         ),
+        UniqueConstraint(
+            "organization_id",
+            "user_id",
+            name="uq_candidate_organization_user",
+        ),
     )
 
     id = Column(
@@ -36,6 +41,13 @@ class Candidate(Base):
         UUID(as_uuid=True),
         ForeignKey("organizations.id"),
         nullable=False,
+        index=True,
+    )
+
+    user_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id"),
+        nullable=True,
         index=True,
     )
 

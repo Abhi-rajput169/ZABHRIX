@@ -6,3 +6,5 @@ from app.models.job_requirement import JobRequirement
 from app.models.candidate import Candidate
 from app.models.candidate_resume import CandidateResume
 from app.models.job_application import JobApplication
+from app.models.resume_parsed_data import ResumeParsedData
+from app.models.candidate_match_assessment import CandidateMatchAssessment
