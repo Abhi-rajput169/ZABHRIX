@@ -11,6 +11,7 @@ from app.models.job import Job
 from app.models.job_application import JobApplication
 from app.models.job_requirement import JobRequirement
 from app.models.resume_parsed_data import ResumeParsedData
+from app.services.ai_client import generate_json_completion
 
 
 ENGINE_NAME = "deterministic_matcher"
@@ -381,6 +382,42 @@ def evaluate_candidate_for_job(
         "Decision-support only — human recruiters retain final hiring authority."
     )
 
+    engine_name = ENGINE_NAME
+    engine_version = ENGINE_VERSION
+
+    # Optionally enrich narrative reasoning with Gemini/OpenAI while keeping
+    # scores and quoted evidence strictly grounded in deterministic checks.
+    ai_narrative = generate_json_completion(
+        system_prompt=(
+            "You are a fair recruitment analyst. Write a concise, objective "
+            "2-3 sentence recruiter assessment summary based ONLY on the facts "
+            "given. Never invent skills or make a final hiring decision. "
+            "Return JSON with keys: 'summary' (string) and 'uncertainty_notes' (string)."
+        ),
+        user_prompt=(
+            f"Job: {job.title}\n"
+            f"Score: {overall_score}/100\n"
+            f"Matched: {', '.join(r['name'] for r in matched_reqs) or 'None'}\n"
+            f"Missing Mandatory: {', '.join(r['name'] for r in missing_mandatory) or 'None'}\n"
+            f"Missing Optional: {', '.join(r['name'] for r in missing_optional) or 'None'}\n"
+            f"Existing uncertainty: {' '.join(uncertainty_items) or 'None'}"
+        ),
+        temperature=0.2,
+    )
+    if ai_narrative is not None:
+        ai_payload, ai_cfg = ai_narrative
+        ai_summary = str(ai_payload.get("summary") or "").strip()
+        if ai_summary:
+            summary = (
+                f"{ai_summary} "
+                "Decision-support only — human recruiters retain final hiring authority."
+            )
+            ai_unc = str(ai_payload.get("uncertainty_notes") or "").strip()
+            if ai_unc:
+                uncertainty_items.append(ai_unc)
+            engine_name = f"hybrid_{ai_cfg.provider}"
+            engine_version = ai_cfg.model[:30]
+
     assessment = CandidateMatchAssessment(
         organization_id=organization_id,
         job_id=job.id,
@@ -388,8 +425,8 @@ def evaluate_candidate_for_job(
         application_id=application.id if application else None,
         resume_id=resume.id,
         evaluated_by_user_id=evaluated_by_user_id,
-        engine_name=ENGINE_NAME,
-        engine_version=ENGINE_VERSION,
+        engine_name=engine_name,
+        engine_version=engine_version,
         overall_score=overall_score,
         mandatory_score=mandatory_score,
         optional_score=optional_score,

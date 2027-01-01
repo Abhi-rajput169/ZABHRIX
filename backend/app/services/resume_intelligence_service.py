@@ -10,6 +10,7 @@ from app.models.candidate import Candidate
 from app.models.candidate_resume import CandidateResume
 from app.models.resume_parsed_data import ResumeParsedData
 from app.schemas.resume_parsed_data import ResumeParsedDataUpdate
+from app.services.ai_client import generate_json_completion
 from app.services.candidate_service import normalize_email
 from app.services.resume_parser_service import extract_email_from_text
 
@@ -356,7 +357,108 @@ def _calculate_confidence(
     return score.quantize(Decimal("0.01")), notes
 
 
-def extract_structured_resume_data(extracted_text: str) -> ParsedResumeDraft:
+def _clean_item_list(raw: object, allowed_keys: tuple[str, ...], limit: int = 20) -> list[dict[str, str | None]]:
+    if not isinstance(raw, list):
+        return []
+    result: list[dict[str, str | None]] = []
+    for item in raw[:limit]:
+        if isinstance(item, dict):
+            cleaned = {
+                key: (str(item[key]).strip()[:500] if item.get(key) not in (None, "") else None)
+                for key in allowed_keys
+            }
+            if any(cleaned.values()):
+                result.append(cleaned)
+    return result
+
+
+def _try_llm_extract_resume(extracted_text: str) -> ParsedResumeDraft | None:
+    system_prompt = (
+        "You are a precise resume parser. Extract structured information strictly "
+        "from the provided resume text (including any URLs in the LINKS section). "
+        "Never fabricate missing details — use null when not present. "
+        "Return ONLY a JSON object with keys: "
+        "full_name (string|null), email (string|null), phone (string|null), "
+        "location (string|null), linkedin_url (string|null), summary (string|null), "
+        "skills (array of strings), "
+        "experience (array of {title, company, duration, description}), "
+        "education (array of {degree, institution, year, details}), "
+        "certifications (array of {name, issuer, year}), "
+        "confidence_score (number 0 to 1), "
+        "extraction_notes (string)."
+    )
+    user_prompt = f"Resume Text:\n{extracted_text[:12000]}"
+
+    result = generate_json_completion(system_prompt, user_prompt, temperature=0.0)
+    if result is None:
+        return None
+
+    payload, cfg = result
+    try:
+        raw_conf = float(payload.get("confidence_score", 0.75))
+    except (TypeError, ValueError):
+        raw_conf = 0.75
+    confidence = Decimal(f"{max(0.0, min(1.0, raw_conf)):.2f}")
+
+    def _opt_str(key: str, max_len: int) -> str | None:
+        val = payload.get(key)
+        if val in (None, ""):
+            return None
+        return str(val).strip()[:max_len] or None
+
+    raw_skills = payload.get("skills")
+    skills = [
+        str(s).strip()[:60]
+        for s in (raw_skills if isinstance(raw_skills, list) else [])
+        if str(s).strip()
+    ][:60]
+
+    email_val = normalize_email(_opt_str("email", 255))
+    linkedin_val = _opt_str("linkedin_url", 500)
+    if linkedin_val and not linkedin_val.lower().startswith("http"):
+        linkedin_val = f"https://{linkedin_val}"[:500]
+
+    notes = _opt_str("extraction_notes", 1000) or (
+        f"Extracted via {cfg.provider} ({cfg.model}). Human review recommended."
+    )
+
+    return ParsedResumeDraft(
+        full_name=_opt_str("full_name", 150),
+        email=email_val,
+        phone=_opt_str("phone", 30),
+        location=_opt_str("location", 200),
+        linkedin_url=linkedin_val,
+        summary=_opt_str("summary", 2000),
+        skills=skills,
+        experience=_clean_item_list(
+            payload.get("experience"),
+            ("title", "company", "duration", "description"),
+        ),
+        education=_clean_item_list(
+            payload.get("education"),
+            ("degree", "institution", "year", "details"),
+        ),
+        certifications=_clean_item_list(
+            payload.get("certifications"),
+            ("name", "issuer", "year"),
+        ),
+        parser_name=cfg.provider,
+        parser_version=cfg.model[:30],
+        confidence_score=confidence,
+        extraction_notes=notes,
+    )
+
+
+def extract_structured_resume_data(
+    extracted_text: str,
+    *,
+    use_ai: bool = True,
+) -> ParsedResumeDraft:
+    if use_ai:
+        llm_draft = _try_llm_extract_resume(extracted_text)
+        if llm_draft is not None:
+            return llm_draft
+
     sections = _split_sections(extracted_text)
     header_lines = sections.get("header", [])
 

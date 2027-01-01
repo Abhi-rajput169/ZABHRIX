@@ -35,14 +35,49 @@ def _clean_text(raw_text: str) -> str:
     return "\n".join(cleaned_lines).strip()
 
 
+def _append_unique_links(parts: list[str], raw_links: list[str]) -> list[str]:
+    """Append hidden hyperlinks (e.g. LinkedIn / mailto) not visible in page text."""
+    existing_lower = "\n".join(parts).lower()
+    seen: set[str] = set()
+    extras: list[str] = []
+
+    for raw in raw_links:
+        cleaned = (raw or "").strip()
+        if not cleaned:
+            continue
+        if cleaned.lower().startswith("mailto:"):
+            cleaned = cleaned[7:].split("?", 1)[0].strip()
+        key = cleaned.lower()
+        if key in seen or key in existing_lower:
+            continue
+        seen.add(key)
+        extras.append(cleaned)
+
+    if extras:
+        parts.append("")
+        parts.append("LINKS")
+        parts.extend(extras)
+
+    return parts
+
+
 def extract_text_from_pdf(file_path: Path) -> str:
+    links: list[str] = []
     try:
         with pymupdf.open(file_path) as document:
-            pages = [page.get_text("text") for page in document]
+            pages: list[str] = []
+            for page in document:
+                pages.append(page.get_text("text"))
+                for link in page.get_links():
+                    uri = link.get("uri")
+                    if isinstance(uri, str) and uri.strip():
+                        links.append(uri.strip())
     except Exception as exc:
         raise ResumeParsingError(f"Failed to read PDF: {exc}") from exc
 
-    return _clean_text("\n\n".join(page for page in pages if page.strip()))
+    parts = [page for page in pages if page.strip()]
+    parts = _append_unique_links(parts, links)
+    return _clean_text("\n\n".join(parts))
 
 
 def extract_text_from_docx(file_path: Path) -> str:
@@ -84,6 +119,15 @@ def extract_text_from_docx(file_path: Path) -> str:
             if paragraph.text.strip():
                 parts.append(paragraph.text)
 
+    # Extract clickable external hyperlinks stored in DOCX XML relationships
+    links: list[str] = []
+    for rel in document.part.rels.values():
+        if getattr(rel, "is_external", False) and "hyperlink" in rel.reltype.lower():
+            target = getattr(rel, "target_ref", "")
+            if isinstance(target, str) and target.strip():
+                links.append(target.strip())
+
+    parts = _append_unique_links(parts, links)
     return _clean_text("\n".join(parts))
 
 

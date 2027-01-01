@@ -16,14 +16,20 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
 
-    # Allowed origins for the Stage 2 React + Vite frontend
+    # Allowed origins for the React + Vite frontend
     CORS_ORIGINS: list[str] = [
         "http://localhost:5173",
         "http://127.0.0.1:5173",
     ]
 
-    # Optional pluggable AI key (used in Stage 3; not required for Stage 1)
+    # Pluggable AI configuration (auto-selects Gemini or OpenAI when key is set)
+    AI_PROVIDER: str = "auto"  # auto | gemini | openai | offline
+    GEMINI_API_KEY: str | None = None
+    GEMINI_BASE_URL: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
+    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
+
     OPENAI_API_KEY: str | None = None
+    OPENAI_MODEL: str = "gpt-4o-mini"
 
     model_config = SettingsConfigDict(
         env_file=BACKEND_DIR / ".env",

@@ -8,10 +8,11 @@ import pymupdf
 import pytest
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.db.dependencies import get_db
 from app.db.session import engine
 from app.main import app
-from app.services import resume_storage_service
+from app.services import interview_storage_service, resume_storage_service
 
 
 @pytest.fixture()
@@ -38,7 +39,13 @@ def db_session():
 def client(db_session: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     storage_dir = tmp_path / "resumes"
     storage_dir.mkdir(parents=True, exist_ok=True)
+    recordings_dir = tmp_path / "interviews"
+    recordings_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(resume_storage_service, "RESUME_STORAGE_DIR", storage_dir)
+    monkeypatch.setattr(
+        interview_storage_service, "INTERVIEW_RECORDINGS_DIR", recordings_dir
+    )
+    monkeypatch.setattr(settings, "AI_PROVIDER", "offline")
 
     def _override_get_db():
         yield db_session

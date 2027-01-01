@@ -8,3 +8,5 @@ from app.models.candidate_resume import CandidateResume
 from app.models.job_application import JobApplication
 from app.models.resume_parsed_data import ResumeParsedData
 from app.models.candidate_match_assessment import CandidateMatchAssessment
+from app.models.ai_interview import AIInterview
+from app.models.ai_interview_question import AIInterviewQuestion

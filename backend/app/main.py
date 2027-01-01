@@ -6,6 +6,7 @@ from app.api.v1.assessments import router as assessments_router
 from app.api.v1.auth import router as auth_router
 from app.api.v1.candidate_portal import router as candidate_portal_router
 from app.api.v1.candidates import router as candidates_router
+from app.api.v1.interviews import router as interviews_router
 from app.api.v1.jobs import router as jobs_router
 from app.core.config import settings
 
@@ -52,6 +53,12 @@ app.include_router(
     assessments_router,
     prefix="/api/v1/assessments",
     tags=["Assessments"],
+)
+
+app.include_router(
+    interviews_router,
+    prefix="/api/v1/interviews",
+    tags=["AI Interviews"],
 )
 
 app.include_router(
